@@ -49,7 +49,7 @@ CASES = [
      "replies": [{"action": "approve", "reviewer": "데이터분석팀 박OO"}],
      "expect": {"outcome": "committed", "status": "needs_review", "approval_mode": "human"},
      "expect_decision": {"direction": "down"}},
-    # 기준일이 없어 분석할 달을 되묻고, 답(2026년 4월)으로 분석
+    # 질문에 달도 '지난달'도 없어 분석할 달을 되묻고, 답(2026년 4월)으로 분석
     {"case_id": "CA-007", "trigger": req("CA-007", "매출이 왜 떨어졌는지 분석해 줘"), "replies": ["2026년 4월"],
      "expect": {**AUTO, "questions": 1},
      "expect_decision": {"current_month": "2026-04", "primary_cause": "clicks"}},
