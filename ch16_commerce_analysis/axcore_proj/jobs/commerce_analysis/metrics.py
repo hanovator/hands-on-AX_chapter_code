@@ -230,8 +230,8 @@ def analyze(conn: sqlite3.Connection, base_month: str, current_month: str) -> An
 
 # 문장 속 숫자: 모델은 자리표시만 쓰고 코드가 원본 값으로 채운다 ────────────────
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")                              # {aov.base}, {web.revenue.share}
-UNIT_AFTER_PLACEHOLDER = re.compile(r"\{[^{}]*\}\s*(?:%p|%|원|건)")      # 단위는 채울 때 붙으므로 따로 쓰지 않는다
-DATE_IN_TEXT = re.compile(r"\d{4}\s*년|\d{4}-\d{2}(?:-\d{2})?|\d{1,2}\s*월")   # 날짜는 문장에 그대로 써도 된다
+UNIT_AFTER_PLACEHOLDER = re.compile(r"\{[^{}]*\}\s*(?:%p|%|원(?!인)|건)")   # 단위는 채울 때 붙으므로 따로 쓰지 않는다("원인"은 단위가 아니다)
+DATE_IN_TEXT = re.compile(r"\d{4}\s*년|\d{4}-\d{2}(?:-\d{2})?|\d{1,2}\s*월(?:\s*\d{1,2}\s*일)?")   # 날짜는 문장에 그대로 써도 된다
 NUMBER_IN_TEXT = re.compile(r"\d[\d,.]*\s*(?:%p|%|원|건|배)?")
 PARTS = {"base": "비교할 달 값", "current": "분석할 달 값", "change": "변화율(부호 없음. % 지표는 차이 %p)",
          "share": "기여율(채널 매출이면 전체 매출 변화 중 그 채널 몫)"}

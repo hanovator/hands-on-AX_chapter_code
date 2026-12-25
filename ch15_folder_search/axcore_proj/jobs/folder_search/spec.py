@@ -141,7 +141,7 @@ def make_spec(folder: str | Path | None = None, answers_path: str | Path | None 
             return {"question": question, "files": files}
         if target not in files:
             if (root / target).suffix.lower() in fs.OFFICE and (root / target).is_file() and not fs.has_markitdown():
-                raise ValueError(f"'{target}'을 읽으려면 markitdown이 필요함 (pip install 'markitdown[pptx,xlsx,docx,pdf]')")
+                raise ValueError(f"'{target}'을 읽으려면 markitdown이 필요함 (uv pip install -r jobs/folder_search/requirements.txt)")
             raise ValueError(f"정리할 파일이 폴더에 없음: '{target}'")
         lines = fs.read_lines(root, target)
         stem = Path(target).stem

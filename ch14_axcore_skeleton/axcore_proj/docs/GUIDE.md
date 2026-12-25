@@ -135,12 +135,14 @@ Z몰 총무팀이 비품 신청서를 확인하는 업무예요. 교체 지점 7
 ## 9. 실행 방법
 
 ```bash
-pip install -r requirements.txt
+uv venv -p 3.12 && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+uv pip install -r requirements.txt
 # 실제 OCR까지 돌리려면(선택): apt install tesseract-ocr tesseract-ocr-kor
 
 python -m pytest -q                     # 테스트 36개 (골격 잠금 확인 포함)
 python -m jobs._template.run            # 새 실습 템플릿(비품 신청) 시연 (가짜 판단기, API 키 불필요)
-python -m jobs._template.run --live     # 실제 LLM (기본 모델: jobs/__init__.py의 DEFAULT_MODEL, API 키 필요)
+python -m jobs._template.run --live     # 실제 LLM (기본 모델: jobs/__init__.py의 DEFAULT_MODEL, .env 키 필요)
+python -m examples.ch14_without_skeleton  # 골격 없이 만들면 생기는 일 (14장 도입, .env 키 필요)
 cd .. && python live_check.py --repeat 3  # 모든 job의 평가 사례를 실제 모델로 (.env 키 필요)
 cd .. && python live_check.py --fake      # API 없이 같은 사례를 가짜 판단기로
 ```

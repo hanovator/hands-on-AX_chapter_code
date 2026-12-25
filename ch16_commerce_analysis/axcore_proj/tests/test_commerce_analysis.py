@@ -293,7 +293,7 @@ def test_numbers_copied_from_the_question_are_rejected(spec):
 
 @pytest.mark.parametrize("summary", [
     "2026년 5월 매출은 4월보다 {revenue.change} 줄었다.",
-    "2026-05 매출은 2026-04보다 {revenue.change} 줄었다. 9월과 10월은 보지 않았다.",
+    "2026-05 매출은 2026-04보다 {revenue.change} 줄었다. 감소분 {revenue.change} 원인을 볼 때 9월과 10월 5일 이후는 보지 않았다.",
 ])
 def test_dates_may_be_written_as_they_are(spec, summary):
     assert errors_of(spec, "2026-06-02", summary=summary) == ""

@@ -134,7 +134,7 @@ def make_spec(ocr: OCREngine | None = None, review_dir: str | Path = "runtime/co
                 c = clauses.get(f.clause_id or "")
                 if c is None:
                     errors.append(f"{f.rule_id}: 없는 조항 {f.clause_id} (있는 조항: {', '.join(clauses)})")
-                elif not f.quote or squash(CLAUSE_HEADER.sub("", f.quote)) not in squash(c["title"] + c["text"]):
+                elif not (q := squash(CLAUSE_HEADER.sub("", f.quote))) or q not in squash(c["title"] + c["text"]):
                     errors.append(f"{f.rule_id}: 인용문 '{f.quote}'이 {f.clause_id} 원문에 없음. 조항 번호·제목은 빼고, "
                                   f"OCR 오타가 있어도 고치지 말고 본문을 그대로 옮길 것 (본문: '{c['text'][:200]}')")
             elif f.verdict in ("missing", "not_applicable") and gaps:   # 보지 못한 범위를 '없다'고 단정하지 않는다
@@ -157,9 +157,9 @@ def make_spec(ocr: OCREngine | None = None, review_dir: str | Path = "runtime/co
                     errors.append(f"{f.rule_id}를 해당 없음으로 판단했지만 계약서 {hit_at}에 '{hit}' 관련 문구가 있음")
             if f.verdict in ("deviation", "missing", "unverified") and not (f.reason and f.suggestion):
                 errors.append(f"{f.rule_id}: 이유나 수정 제안이 없음")
-        missing_rules = [rid for rid, r in RULES.items() if r["required"] and rid not in seen]
+        missing_rules = [rid for rid in RULES if rid not in seen]   # 선택 기준도 없으면 not_applicable이라고 적어야 한다
         if missing_rules:
-            errors.append(f"검토하지 않은 필수 기준: {', '.join(missing_rules)}")
+            errors.append(f"검토하지 않은 기준: {', '.join(missing_rules)}")
         has_issue = any(f.verdict in ("deviation", "missing", "unverified") for f in d.findings)
         if d.status == "completed" and has_issue:
             errors.append("기준과 다른 항목이 있는데 completed로 판단함")
@@ -178,8 +178,10 @@ def make_spec(ocr: OCREngine | None = None, review_dir: str | Path = "runtime/co
                  "unverified": "미확인"}
         def where(f):   # 조항이 없다는 판정에 모델이 적은 조항 칸("없음", "-" 등)은 의견서에 옮기지 않는다
             return f.clause_id if f.verdict in ("ok", "deviation") and f.clause_id else "-"
+        def cell(s):    # 인용문에 줄바꿈이나 |가 있어도 표가 깨지지 않게 한다
+            return " ".join((s or "-").split()).replace("|", "/")
         rows = "\n".join(f"| {f.rule_id} {RULES[f.rule_id]['topic']} | {label[f.verdict]} | {where(f)} "
-                         f"| {f.quote or '-'} | {f.reason or '-'} | {f.suggestion or '-'} |" for f in d.findings)
+                         f"| {cell(f.quote)} | {cell(f.reason)} | {cell(f.suggestion)} |" for f in d.findings)
         memo = (f"# 계약 검토 의견서 · {inp['title']}\n\n- 요청 ID: {request_id}\n- 입력: {inp['source_kind']}\n"
                 f"- 플레이북: {d.playbook_version}\n- 요약: {d.summary}\n\n"
                 f"| 기준 | 판단 | 조항 | 근거 원문 | 이유 | 수정 제안 |\n|---|---|---|---|---|---|\n{rows}\n")

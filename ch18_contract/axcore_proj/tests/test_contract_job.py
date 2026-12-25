@@ -78,6 +78,7 @@ def base_findings(**override):
           "PB-02": Finding(rule_id="PB-02", verdict="ok", clause_id="제4조", quote="직전 3개월 대금 합계"),
           "PB-03": Finding(rule_id="PB-03", verdict="ok", clause_id="제5조", quote="30일 전 서면 통지"),
           "PB-04": Finding(rule_id="PB-04", verdict="missing", reason="없음", suggestion="추가"),
+          "PB-05": Finding(rule_id="PB-05", verdict="ok", clause_id="제2조", quote="1년간 자동 연장"),
           "PB-06": Finding(rule_id="PB-06", verdict="ok", clause_id="제6조", quote="서울중앙지방법원")}
     fs.update(override)
     return list(fs.values())
@@ -102,8 +103,9 @@ def test_verifier_rejects_false_missing(spec, inp):
 
 
 def test_verifier_requires_all_required_rules(spec, inp):
-    errs = check(spec, inp, [f for f in base_findings() if f.rule_id != "PB-06"])
-    assert any("PB-06" in e for e in errs)
+    for rid in ("PB-06", "PB-05"):   # 선택 기준(PB-05)도 빠뜨리면 돌려보낸다. 해당 조항이 없으면 not_applicable로 적는다
+        errs = check(spec, inp, [f for f in base_findings() if f.rule_id != rid])
+        assert any("검토하지 않은 기준" in e and rid in e for e in errs)
 
 
 def test_verifier_rejects_completed_with_issues(spec, inp):
@@ -159,16 +161,20 @@ def test_memo_ignores_clause_id_on_absent_verdicts(spec, tmp_path):
     inp = spec.load_input(Trigger(payload={"text_path": TEXT}))
     d = ContractDecision(status="needs_review", summary="s",
                          findings=base_findings(**{"PB-04": Finding(rule_id="PB-04", verdict="missing", clause_id="없음",
-                                                                     reason="r", suggestion="s")}))
+                                                                     reason="r", suggestion="고객정보\n영업비밀 | 3년")}))
     assert spec.verify(d, inp) == []
     memo = Path(spec.commit(d, inp, "M1")).read_text(encoding="utf-8")
     assert "| PB-04 비밀유지 | 누락 | - |" in memo and "없음" not in memo
+    assert "| r | 고객정보 영업비밀 / 3년 |" in memo   # 줄바꿈과 |가 표를 깨지 않는다
 
 def test_quote_with_clause_header_is_accepted(spec, inp):
     """실제 모델 실행에서 나온 경우: render에 보이는 '[제3조] (대금 지급)' 머리말까지 인용. 본문이 맞으면 통과시킨다."""
     fs = base_findings(**{"PB-01": Finding(rule_id="PB-01", verdict="ok", clause_id="제3조",
                                            quote="[제3조] (대금 지급) 갑은 매월 말일 기준 검수가 완료된 물량에 대하여 익월 60일 이내에")})
     assert check(spec, inp, fs) == []
+    for only_header in ("[제3조] (대금 지급)", "제3조", " "):   # 머리말만 있고 본문 인용이 없으면 근거가 아니다
+        fs = base_findings(**{"PB-01": Finding(rule_id="PB-01", verdict="ok", clause_id="제3조", quote=only_header)})
+        assert any("인용문" in e for e in check(spec, inp, fs))
 
 
 def test_quote_error_shows_model_quote_and_clause_body(spec, inp):

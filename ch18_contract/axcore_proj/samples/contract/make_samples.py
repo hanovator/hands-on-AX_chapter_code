@@ -14,7 +14,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).parent
-FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+FONTS = ["/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",   # 리눅스(책의 이미지를 만든 글꼴)
+         "/System/Library/Fonts/AppleSDGothicNeo.ttc", "C:/Windows/Fonts/malgun.ttf"]   # macOS, 윈도우
+FONT = next((f for f in FONTS if Path(f).exists()), FONTS[0])
 
 CONTRACT = """물류 위탁 계약서
 

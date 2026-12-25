@@ -12,7 +12,7 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import interrupt, Command
 
-llm = init_chat_model("gpt-4o-mini")   # .env의 OPENAI_API_KEY를 씁니다
+llm = init_chat_model("gpt-6-luna", reasoning_effort="none")   # .env의 OPENAI_API_KEY를 씁니다
 
 class EmailState(TypedDict):
     topic: str
@@ -49,7 +49,7 @@ def gen_body(state: EmailState) -> EmailState:
 
 def gen_subject_from_body(state: EmailState) -> EmailState:
     subject = gpt_make_subject_from_body(state["body"])
-    return {"subject": subject, "audit": _log(state, f"[gen_subject] subject={subject}")}
+    return {"subject": subject, "audit": _log(state, f"[gen_subject_from_body] subject={subject}")}
 
 def choose_edit(state: EmailState) -> EmailState:
     choice = interrupt({

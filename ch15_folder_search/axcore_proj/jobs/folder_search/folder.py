@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,11 @@ def _read(path: Path, _mtime: float) -> tuple[str, ...]:
         from markitdown import MarkItDown          # pdf/docx/pptx/xlsx → 마크다운 텍스트
         text = MarkItDown().convert(str(path)).text_content
     else:
-        text = path.read_text(encoding="utf-8", errors="ignore")
+        raw = path.read_bytes()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:                 # 한글 엑셀에서 저장한 CSV는 대개 cp949다
+            text = raw.decode("cp949", errors="ignore")
     return tuple(text.splitlines())
 
 
@@ -48,7 +53,8 @@ def list_files(root: Path) -> list[Path]:
 
 
 def rel(root: Path, p: Path) -> str:
-    return p.relative_to(root).as_posix()
+    """폴더 기준 상대경로. 맥이 자모로 풀어 저장한 한글 파일명(NFD)은 보통 쓰는 글자(NFC)로 합친다."""
+    return unicodedata.normalize("NFC", p.relative_to(root).as_posix())
 
 
 def safe(root: Path, path: str) -> Path:
@@ -62,7 +68,13 @@ def safe(root: Path, path: str) -> Path:
 
 
 def read_lines(root: Path, path: str) -> list[str]:
-    p = safe(root, path)
+    try:
+        p = safe(root, path)
+    except FileNotFoundError:      # 맥에서 만든 파일을 리눅스로 옮기면 이름이 자모로 풀려 있어, 목록에서 같은 이름을 찾는다
+        same = [q for q in list_files(root) if rel(root, q) == path]
+        if not same:
+            raise
+        p = same[0]
     return list(_read(p, p.stat().st_mtime))
 
 

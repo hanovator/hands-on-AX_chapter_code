@@ -68,6 +68,18 @@ def test_verifier_rejects_amount_not_in_ocr(tmp_path):
     assert out["outcome"] == "failed" and any("L6 줄에서 확인되지 않음" in f for f in out["feedback"])
     assert any("원문: '합계 18,400원'" in f for f in out["feedback"])   # 모델이 고칠 수 있게 원문을 함께 돌려준다
 
+    spec = make_spec(ocr=CachedOCR(None), register=ExpenseRegister())
+    inp = spec.load_input(trig("E2", "R001_taxi.png"))
+    part = ReceiptDecision(status="completed", summary="s", total=8_400, total_line="L6", claim_amount=8_400,   # 앞자리를 빠뜨린 경우
+                           items=[ReceiptItem(name="기본요금", amount=4_800, line_id="L4"),
+                                  ReceiptItem(name="주행요금", amount=3_600, line_id="L5")],
+                           evidence=[{"source": "ocr", "locator": "L6", "quote": "합계"}])
+    errs = " ".join(spec.verify(part, inp))
+    assert "금액 3600이 L5" in errs and "합계 8400이 L6" in errs
+    less = part.model_copy(update={"total": 18_400, "claim_amount": 1_840, "items": [
+        ReceiptItem(name="기본요금", amount=4_800, line_id="L4"), ReceiptItem(name="주행요금", amount=13_600, line_id="L5")]})
+    assert any("합계 18,400원과 다름" in e for e in spec.verify(less, inp))   # 합계는 맞고 정산 금액만 틀린 경우
+
 
 def test_verifier_catches_duplicate_even_if_model_misses_it(tmp_path):
     register = ExpenseRegister()
@@ -100,6 +112,14 @@ def test_duplicate_caught_even_if_model_omits_business_no(tmp_path):
     assert out["outcome"] == "failed" and len(register.rows) == 1        # 자동 반영되지 않는다
     assert any("EXP-0001" in f for f in out["feedback"])
 
+    class NoKeyOCR(LowConfidenceOCR):   # 원문에서 사업자번호를 읽지 못하면 중복을 확인할 수 없으니 자동 등록하지 않는다
+        def read(self, path):
+            r = super().read(path)
+            r.lines[1].text = "사업자번호 12*-45-678"
+            return r
+    out = start(build_graph(make_spec(ocr=NoKeyOCR(), register=register, decide=forgetful)), trig("F3", "R001_taxi.png"))
+    assert out["outcome"] == "failed" and any("중복을 확인할 수 없음" in f for f in out["feedback"])
+
 
 def test_commit_stores_ocr_keys_when_model_omits_them(tmp_path):
     register = ExpenseRegister()
@@ -113,6 +133,11 @@ def test_commit_stores_ocr_keys_when_model_omits_them(tmp_path):
     graph = build_graph(make_spec(ocr=CachedOCR(None), register=register, decide=no_keys))
     assert start(graph, trig("K1", "R001_taxi.png"))["outcome"] == "committed"
     assert register.rows[0]["merchant_key"] == "1234567890" and register.rows[0]["paid_at"] == "2026-09-14 08:42"
+    for rid, paid_at in [("K2", "2026-09-14T08:42"), ("K3", "2026-09-14 08:24")]:   # 형식이 다르거나 잘못 옮긴 일시도 원문 값으로 남긴다
+        register = ExpenseRegister()
+        spec = make_spec(ocr=CachedOCR(None), register=register, decide=lambda ctx: no_keys(ctx).model_copy(update={"paid_at": paid_at}))
+        start(build_graph(spec), trig(rid, "R001_taxi.png"))
+        assert register.rows[0]["paid_at"] == "2026-09-14 08:42"
 
 
 class LowConfidenceOCR:
@@ -137,6 +162,8 @@ def test_missing_image_fails_before_llm():
     out = start(graph, Trigger(request_id="H", payload={"image": "없음.png", "purpose": "교통비"}))
     assert out["outcome"] == "failed" and called == []
     assert "영수증 이미지가 없음" in out["log"][0]["reason"]   # 엉뚱한 예외로 통과하지 않게 이유까지 본다
+    out = start(graph, Trigger(request_id="H0", payload={"purpose": "교통비"}))   # image를 빼먹은 요청
+    assert out["outcome"] == "failed" and "영수증 이미지가 없음" in out["log"][0]["reason"]
 
 
 def test_missing_purpose_fails_before_llm():
@@ -219,3 +246,46 @@ def test_misread_business_no_still_matches_duplicate_key():
     assert register.rows[0]["merchant_key"] == "2148810293"
     out = start(graph, trig("P2", "R002_meeting_meal.png", purpose="회의 식비"))   # 같은 영수증을 다시 제출
     assert out["outcome"] == "failed" and any("EXP-0001" in f for f in out["feedback"])
+
+    def over_cap(ctx):   # 4명이면 한도 초과라 needs_review로 올라온다. 담당자가 중복인 줄 모르고 승인하지 않게 이때도 알려 준다
+        return meal(ctx).model_copy(update={"status": "needs_review", "claim_amount": 120_000,
+                                            "attendees": ["김OO", "이OO", "박OO", "최OO"]})
+    spec = make_spec(ocr=CachedOCR(None), register=register, decide=over_cap)
+    inp = spec.load_input(trig("P3", "R002_meeting_meal.png", purpose="회의 식비"))
+    assert any("duplicate_of에 EXP-0001" in e for e in spec.verify(over_cap(None), inp))
+    assert spec.verify(over_cap(None).model_copy(update={"duplicate_of": "EXP-0001", "claim_amount": 0}), inp) == []
+
+
+def test_policy_source_with_prefix_is_accepted():
+    """실제 모델 실행에서 나온 경우(RC-003): 근거 출처를 '정책 EXP-03'으로 적고 세 번 내리 고치지 못해 실패했다."""
+    spec = make_spec(ocr=CachedOCR(None), register=ExpenseRegister())
+    inp = spec.load_input(trig("Q1", "R003_stationery.png", purpose="사무용품"))
+
+    def mismatch(source):
+        return ReceiptDecision(status="needs_review", summary="합계 불일치", total=25_000, total_line="L6", claim_amount=20_000,
+                               evidence=[{"source": "ocr", "locator": "L6", "quote": "합계"}, {"source": source, "locator": "정책"}])
+    assert spec.verify(mismatch("정책 EXP-03"), inp) == [] and spec.verify(mismatch("EXP-03"), inp) == []
+    for wrong in ("request", "EXP-99", "EXP-0001"):   # 정책 ID가 없거나 정산 대장 번호를 적은 출처는 지금도 돌려보낸다
+        assert any("없는 근거 출처" in e for e in spec.verify(mismatch(wrong), inp))
+
+
+def test_needs_review_with_total_requires_claim_amount():
+    """실제 모델 실행에서 나온 경우(RC-005): 합계를 읽고도 정산 금액을 비운 채 needs_review로 올렸다."""
+    spec = make_spec(ocr=CachedOCR(None), register=ExpenseRegister())
+    inp = spec.load_input(trig("Q2", "R005_taxi_blurry.png"))
+    d = ReceiptDecision(status="needs_review", summary="금액 줄이 흐림", total=14_000, total_line="L6",
+                        evidence=[{"source": "ocr", "locator": "L6", "quote": "합계"}])
+    assert any("claim_amount" in e for e in spec.verify(d, inp))
+    assert spec.verify(d.model_copy(update={"claim_amount": 14_000}), inp) == []
+
+
+def test_meal_claim_below_cap_is_sent_back():
+    """실제 모델 실행에서 나온 경우(RC-002): 4명 한도 120,000원 대신 90,000원을 제안했다. 덜 적어도 돌려보낸다."""
+    spec = make_spec(ocr=CachedOCR(None), register=ExpenseRegister())
+    inp = spec.load_input(trig("Q3", "R002_meeting_meal.png", purpose="회의 식비"))
+
+    def meal(claim):
+        return ReceiptDecision(status="needs_review", summary="한도 초과", total=126_000, total_line="L6", claim_amount=claim,
+                               attendees=["김OO", "이OO", "박OO", "최OO"], evidence=[{"source": "ocr", "locator": "L6", "quote": "합계"}])
+    assert any("120,000원이어야" in e for e in spec.verify(meal(90_000), inp))
+    assert spec.verify(meal(120_000), inp) == [] and spec.verify(meal(0), inp) == []   # 0원은 정산하지 않는 경우

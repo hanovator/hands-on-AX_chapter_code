@@ -8,6 +8,7 @@ tests/test_eval_cases.py가 가짜 판단기로, live_check.py가 실제 모델�
 from __future__ import annotations
 
 import importlib
+import os
 import pkgutil
 from pathlib import Path
 
@@ -26,6 +27,25 @@ def without_reasoning(model):
         return model
     profile = getattr(model, "profile", None)     # 라이브러리에 정보가 없는 새 모델(None)도 추론 모델로 본다
     return model if profile and not profile.get("reasoning_output") else model.model_copy(update={"reasoning_effort": "none"})
+
+
+def load_env() -> None:
+    """작업 폴더(axcore_proj의 바깥)나 그 상위 폴더의 .env에서 API 키를 읽는다. live_check.py와 같은 순서다.
+
+    이미 있는 환경변수는 덮어쓰지 않는다. run.py --live와 examples/가 모델을 부르기 전에 쓴다.
+    """
+    root = Path(__file__).resolve().parents[2]
+    for folder in (root, root.parent):
+        env = folder / ".env"
+        if not env.exists():
+            continue
+        for line in env.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+        break
 
 
 def job_names(include_template: bool = False) -> list[str]:
