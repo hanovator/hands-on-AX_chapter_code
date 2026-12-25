@@ -64,6 +64,9 @@ def main() -> None:
         d = out.get("decision") or {}
         print(f"  결과: {out.get('outcome')} {out.get('commit_ref') or ''} | 판단: {d.get('status')} | {d.get('summary')}")
         print("  경로:", " → ".join(e["event"] for e in out["log"]))
+        for e in out["log"]:
+            if e["event"] == "verify_failed":
+                print("  검증 오류:", " / ".join(e["errors"]))
         if reason := next((e["reason"] for e in out["log"] if e["event"] == "failed"), None):
             print("  실패 이유:", reason)
 

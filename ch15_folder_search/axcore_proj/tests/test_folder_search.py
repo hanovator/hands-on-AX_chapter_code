@@ -1,5 +1,7 @@
 """폴더 검색 job 테스트. ① 입력 오류는 LLM 호출 없이 의도한 이유로 실패 ② 지어낸 인용·숫자를 검증기가 잡음
 ③ 오류 메시지에 원본 값이 들어 있음. 평가 사례 경로는 tests/test_eval_cases.py가 확인한다."""
+import unicodedata
+
 import pytest
 
 from axcore import Trigger, build_graph, start
@@ -68,13 +70,17 @@ def test_correct_answer_passes():
     assert spec.verify(d, inp) == []
 
 
-def test_tools_add_line_ids_and_block_path_escape():
+def test_tools_add_line_ids_and_block_path_escape(tmp_path):
     read_file = tool({}, "read_file")
     assert read_file.invoke({"path": "지역매출_3분기.csv"}).splitlines()[4] == "L5: 대구,3분기,610"
     assert read_file.invoke({"path": "../../jobs/__init__.py"}).startswith("오류")
     search = tool({}, "search")
     assert "매출보고서_3분기.txt:L5:" in search.invoke({"keyword": "부산"})
     assert search.invoke({"keyword": "연봉"}).startswith("일치 없음")
+    # 한글 엑셀이 cp949로 저장한 CSV와, 맥이 자모로 풀어 저장한 파일명(NFD)도 찾는다
+    (tmp_path / unicodedata.normalize("NFD", "지역매출.csv")).write_bytes("지역,매출\n대구,610\n".encode("cp949"))
+    out = tool({"folder": tmp_path}, "search").invoke({"keyword": "지역매출 대구"})
+    assert out.splitlines()[1] == "지역매출.csv" and "지역매출.csv:L2: 대구,610" in out
 
 
 def test_semantic_search_index_is_incremental(tmp_path):
