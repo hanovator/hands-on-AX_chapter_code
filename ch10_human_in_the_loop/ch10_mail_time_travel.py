@@ -23,9 +23,7 @@ class EmailState(TypedDict):
     audit: NotRequired[list[str]]
 
 def _log(state: EmailState, msg: str) -> list[str]:
-    audit = state.get("audit") or []
-    audit.append(msg)
-    return audit
+    return [*(state.get("audit") or []), msg]  # 원래 목록은 두고 새 목록을 만듭니다
 
 def gpt_make_body(topic: str, tone: str) -> str:
     prompt = (
