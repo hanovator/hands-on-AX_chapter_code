@@ -1,0 +1,9 @@
+langgraph==1.2.11
+langchain==1.4.2
+langchain-core==1.6.3
+langchain-openai==1.6.2
+openai==3.46.0
+pydantic==2.13.5
+python-dotenv
+ipywidgets==8.1.9
+jupyter
