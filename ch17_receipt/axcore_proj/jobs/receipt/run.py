@@ -1,7 +1,7 @@
 """영수증 정산 시연. python -m jobs.receipt.run [--live 모델명]
 
 --live 없이 실행하면 가짜 판단기로 흐름만 보여준다(API 키 불필요).
---live를 주면 실제 LLM으로 판단한다(해당 공급자 API 키 필요). 생략하면 jobs/__init__.py의 DEFAULT_MODEL을 쓴다.
+--live를 주면 실제 LLM으로 판단한다(해당 공급자 API 키 필요. axcore_proj 바깥 폴더의 .env에서 읽는다). 생략하면 jobs/__init__.py의 DEFAULT_MODEL을 쓴다.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from axcore import Ledger, Trigger, build_graph, pending, resume, start
 
-from jobs import DEFAULT_MODEL, without_reasoning
+from jobs import DEFAULT_MODEL, load_env, without_reasoning
 
 from .register import ExpenseRegister
 from .spec import make_spec
@@ -38,6 +38,7 @@ def main() -> None:
     model = None
     if args.live:
         from langchain.chat_models import init_chat_model
+        load_env()
         model = without_reasoning(init_chat_model(args.live, temperature=0))
     spec = make_spec(register=ExpenseRegister(RUNTIME / "register.json"), model=model)
     graph = build_graph(spec, Ledger(RUNTIME / "ledger.json"))

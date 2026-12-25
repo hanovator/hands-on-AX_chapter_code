@@ -31,8 +31,19 @@ def squash(s: str) -> str:
     return re.sub(r"\s+", "", s or "")
 
 
+def amounts(s: str) -> set[int]:
+    """줄에 적힌 금액들. 쉼표를 마침표로 읽었어도 같은 금액으로 본다('안주2개 9.200' → {2, 9200})."""
+    return {int(digits(n)) for n in re.findall(r"\d+(?:\s*[,.]\s*\d{3}(?!\d))*", s or "")}
+
+
+def policy_id(s: str) -> str:
+    """근거 출처에서 정책 ID만 뽑는다('정책 EXP-03' → 'EXP-03'). ID가 없으면 적힌 그대로 돌려준다."""
+    m = re.search(r"EXP-\d{2}(?!\d)", s or "")
+    return m.group(0) if m else (s or "")
+
+
 BIZ_NO = re.compile(r"\d{3}-?\d{2}-?\d{5}")
-DATETIME = re.compile(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})\s*(\d{1,2}):(\d{2})")
+DATETIME = re.compile(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})\D{0,6}(\d{1,2}):(\d{2})")   # 사이에 낀 '(월)'이나 'T'는 건너뛴다
 
 
 def biz_key(s: str) -> str:
@@ -111,10 +122,10 @@ def make_spec(ocr: OCREngine | None = None, register: ExpenseRegister | None = N
     # ① 입력 로더: 이미지를 OCR로 읽는 것까지는 코드의 일 ────────────────────
     def load_input(trigger: Trigger) -> dict:
         p = trigger.payload
-        image = Path(p.get("image", ""))
-        if not image.exists():
-            raise ValueError(f"영수증 이미지가 없음: {image}")
-        if not p.get("purpose"):
+        image = Path(p.get("image") or "")
+        if not image.is_file():
+            raise ValueError(f"영수증 이미지가 없음: {p.get('image') or '(빈 값)'}")
+        if not str(p.get("purpose") or "").strip():
             raise ValueError("정산 목적(purpose)이 없음")
         result = ocr.read(image)
         if len(result.lines) < 3:
@@ -146,14 +157,14 @@ def make_spec(ocr: OCREngine | None = None, register: ExpenseRegister | None = N
                 elif e.quote and squash(e.quote) not in squash(lines[e.locator]):
                     errors.append(f"{e.locator} 인용문이 원문과 다름: '{e.quote}'. "
                                   f"원문은 '{lines[e.locator]}'이니 고치지 말고 그대로 옮길 것")
-            elif e.source not in POLICIES:   # 쓸 수 있는 출처를 함께 알려 줘야 모델이 고친다
+            elif policy_id(e.source) not in POLICIES:   # 쓸 수 있는 출처를 함께 알려 줘야 모델이 고친다
                 errors.append(f"없는 근거 출처: {e.source}. 출처는 ocr(OCR 줄) 또는 정책 ID({', '.join(POLICIES)})만 쓴다. "
                               "되물어 받은 참석자는 근거가 아니라 attendees에 적는다")
         for it in d.items:
-            if it.line_id not in lines or str(it.amount) not in digits(lines[it.line_id]):
+            if it.line_id not in lines or it.amount not in amounts(lines[it.line_id]):
                 errors.append(f"항목 '{it.name}' 금액 {it.amount}이 {it.line_id} 줄에서 확인되지 않음"
                               + (f" (원문: '{lines[it.line_id]}')" if it.line_id in lines else ""))
-        if d.total is not None and (d.total_line not in lines or str(d.total) not in digits(lines[d.total_line])):
+        if d.total is not None and (d.total_line not in lines or d.total not in amounts(lines[d.total_line])):
             errors.append(f"합계 {d.total}이 {d.total_line} 줄에서 확인되지 않음"
                           + (f" (원문: '{lines[d.total_line]}')" if d.total_line in lines else ""))
         if d.business_no and (d.business_no_line not in lines
@@ -166,20 +177,33 @@ def make_spec(ocr: OCREngine | None = None, register: ExpenseRegister | None = N
                 errors.append("completed인데 합계나 정산 금액이 없음")
             elif sum(i.amount for i in d.items) != d.total:
                 errors.append(f"항목 합계 {sum(i.amount for i in d.items):,}원과 총액 {d.total:,}원이 다른데 completed로 판단함 (EXP-03)")
-            elif d.claim_amount > d.total:
-                errors.append(f"정산 금액 {d.claim_amount:,}원이 영수증 합계 {d.total:,}원보다 큼")
+            elif d.claim_amount != d.total:
+                errors.append(f"completed인데 정산 금액 {d.claim_amount:,}원이 영수증 합계 {d.total:,}원과 다름. "
+                              "금액을 줄여 정산하려면 needs_review로 올릴 것")
+            if inp["purpose"] == "회의 식비" and not d.attendees:
+                errors.append("회의 식비인데 참석자 없이 completed로 판단함")
+        if d.status in ("completed", "needs_review"):   # 사람이 볼 건이라도 중복인지는 코드가 다시 확인한다
             biz_keys, time_keys = ocr_keys(inp)   # 모델이 사업자번호를 빼먹어도 원문에서 직접 확인한다
             row = next((r for r in register.rows if r["merchant_key"] in biz_keys
                         and r["paid_at"] in time_keys and r["total"] == d.total), None)
-            if row:   # 모델이 중복 확인을 빠뜨려도 코드가 다시 잡는다
-                errors.append(f"정산 대장에 같은 영수증({row['ref']})이 있는데 completed로 판단함")
-            if inp["purpose"] == "회의 식비" and not d.attendees:
-                errors.append("회의 식비인데 참석자 없이 completed로 판단함")
+            if row and (d.status == "completed" or row["ref"] not in (d.duplicate_of or "")):
+                errors.append(f"정산 대장에 같은 영수증({row['ref']})이 있음. "   # 모델이 중복 확인을 빠뜨려도 코드가 다시 잡는다
+                              f"duplicate_of에 {row['ref']}을 적고 needs_review로 올릴 것")
+            if d.status == "completed" and not (biz_keys and time_keys):   # 키가 없으면 중복을 확인할 수 없다
+                errors.append("영수증에서 사업자번호나 결제 일시를 읽지 못해 중복을 확인할 수 없음. needs_review로 올릴 것")
+        if d.status == "needs_review" and d.total is not None and d.claim_amount is None:   # 담당자가 승인할 금액이 있어야 한다
+            errors.append(f"합계 {d.total:,}원을 읽었는데 정산 금액(claim_amount)이 없음. 정책을 적용한 금액을 적을 것"
+                          "(정산하지 않으면 0, 한도를 넘으면 한도까지)")
         if inp["purpose"] == "회의 식비" and d.attendees and d.claim_amount is not None:
             cap = MEAL_LIMIT_PER_PERSON * len(d.attendees)   # EXP-02 한도 계산은 코드가 한다
-            if d.claim_amount > cap:
-                errors.append(f"회의 식비 한도는 {len(d.attendees)}명 × {MEAL_LIMIT_PER_PERSON:,}원 = {cap:,}원인데 "
-                              f"정산 금액이 {d.claim_amount:,}원임")
+            if d.total is None:   # 합계를 못 읽었으면 한도만 본다
+                if d.claim_amount > cap:
+                    errors.append(f"회의 식비 한도는 {len(d.attendees)}명 × {MEAL_LIMIT_PER_PERSON:,}원 = {cap:,}원인데 "
+                                  f"정산 금액이 {d.claim_amount:,}원임")
+            elif d.claim_amount not in (0, min(cap, d.total)):   # 넘어도, 덜 적어도 돌려보낸다(0원은 정산하지 않는 경우)
+                errors.append(f"회의 식비 한도는 {len(d.attendees)}명 × {MEAL_LIMIT_PER_PERSON:,}원 = {cap:,}원, "
+                              f"영수증 합계는 {d.total:,}원이라 정산 금액은 {min(cap, d.total):,}원이어야 하는데 "
+                              f"{d.claim_amount:,}원임")
         return errors
 
     # ⑥ 승인 정책 ───────────────────────────────────────────────────────────
@@ -198,9 +222,11 @@ def make_spec(ocr: OCREngine | None = None, register: ExpenseRegister | None = N
     # ⑦ 반영 어댑터: 실제 지급 대신 로컬 정산 대장에 등록 ─────────────────────
     def commit(d: ReceiptDecision, inp: dict, request_id: str) -> str:
         biz_keys, time_keys = ocr_keys(inp)   # 대장의 중복 키도 원문 기준으로 남긴다
+        def key(v, found):   # 모델 값은 원문에 있을 때만 쓰고, 아니면 원문에서 뽑은 값을 쓴다
+            return v if v in found else min(found, default=v)
         return register.add({"request_id": request_id, "merchant": d.merchant,
-                             "merchant_key": biz_key(d.business_no) or next(iter(sorted(biz_keys)), ""),
-                             "paid_at": norm_dt(d.paid_at) if d.paid_at else next(iter(sorted(time_keys)), ""),
+                             "merchant_key": key(biz_key(d.business_no), biz_keys),
+                             "paid_at": key(norm_dt(d.paid_at), time_keys),
                              "total": d.total, "claim_amount": d.claim_amount,
                              "submitter": inp["submitter"], "image": inp["image"]})
 
