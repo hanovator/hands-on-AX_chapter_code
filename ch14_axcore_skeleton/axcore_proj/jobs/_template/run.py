@@ -1,7 +1,7 @@
 """평가 사례를 하나씩 돌리며 멈춤·사람 입력·경로를 보여 주는 시연. python -m jobs.<job 이름>.run [--live 모델명]
 
 --live 없이 실행하면 가짜 판단기로 흐름만 보여 준다(API 키 불필요).
---live를 주면 실제 LLM으로 판단한다(해당 공급자 API 키 필요). 생략하면 jobs/__init__.py의 DEFAULT_MODEL을 쓴다.
+--live를 주면 실제 LLM으로 판단한다(해당 공급자 API 키 필요. axcore_proj 바깥 폴더의 .env에서 읽는다). 생략하면 jobs/__init__.py의 DEFAULT_MODEL을 쓴다.
 eval_cases.py의 CASES를 그대로 쓰므로, 복사한 job에서도 고칠 것이 없다.
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from axcore import Trigger, pending, resume, start
 
-from jobs import DEFAULT_MODEL
+from jobs import DEFAULT_MODEL, load_env
 
 from .eval_cases import CASES, make_graph
 
@@ -26,6 +26,7 @@ def main() -> None:
     model = None
     if args.live:
         from langchain.chat_models import init_chat_model
+        load_env()
         model = init_chat_model(args.live, temperature=0)
     graph = make_graph(model=model, runtime=runtime)
 

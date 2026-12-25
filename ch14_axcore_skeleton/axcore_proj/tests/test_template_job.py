@@ -16,9 +16,10 @@ def failure_reason(out) -> str:
 def test_bad_input_fails_before_llm():
     called = []
     graph = build_graph(make_spec(decide=lambda ctx: called.append(1)))
-    out = start(graph, Trigger(**req("B1", "의자", 0, 80_000, "교체")))
-    assert out["outcome"] == "failed" and called == []
-    assert "수량·단가" in failure_reason(out)
+    for rid, quantity, unit_price in [("B1", 0, 80_000), ("B2", 1, 0)]:      # 수량 0, 단가 0
+        out = start(graph, Trigger(**req(rid, "의자", quantity, unit_price, "교체")))
+        assert out["outcome"] == "failed" and called == []
+        assert "수량·단가" in failure_reason(out)
 
 
 def test_verifier_catches_made_up_amount_and_quote():

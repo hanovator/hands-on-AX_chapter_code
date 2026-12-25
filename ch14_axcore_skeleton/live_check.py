@@ -107,7 +107,7 @@ def write_report(report: dict, stem: str) -> None:
             for r in results:
                 g = r.get("result", {})
                 fail = [k for k, ok in r.get("checks", {}).items() if not ok]
-                note = r.get("error") or ("" if r["passed"] else r.get("last_message", ""))
+                note = r.get("error") or r.get("last_message", "")
                 if fail:
                     note = f"다른 항목: {', '.join(fail)}" + (f" / {note}" if note else "")
                 note = note.replace("|", "/").replace("\n", " ")

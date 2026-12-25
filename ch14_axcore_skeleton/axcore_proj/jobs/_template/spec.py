@@ -50,7 +50,7 @@ def make_spec(register_path: str | Path | None = None, decide=None, model: Any =
         if not p.get("item"):
             raise ValueError("품목(item)이 없음")
         qty, price = p.get("quantity"), p.get("unit_price")
-        if not isinstance(qty, int) or qty <= 0 or not isinstance(price, int) or price < 0:
+        if not isinstance(qty, int) or qty <= 0 or not isinstance(price, int) or price <= 0:
             raise ValueError("수량·단가는 0보다 큰 정수여야 함")
         return {"item": p["item"], "quantity": qty, "unit_price": price,
                 "reason": p.get("reason") or "", "requester": p.get("requester", "")}
